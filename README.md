@@ -1,90 +1,111 @@
-# Eye State Camera Test
+# Smart Drive Monitoring System
 
-This project opens a camera, estimates the eye state, shows the video, and prints a number in the terminal. Connecting a PIC is optional.
+A simple driver-monitoring project that uses a webcam to detect open eyes, closed eyes, or no face. It works on the computer and can also send alerts to a PIC16F877A using UART.
 
-## Output values
+## What It Does
 
-| Value | Meaning |
+- Watches the driver's eyes with OpenCV and MediaPipe
+- Displays the live camera feed and detection state
+- Shows alerts on an LCD
+- Controls a buzzer and LEDs
+- Uses a USB-to-TTL adapter for optional PIC communication
+
+| State | Meaning |
 |---|---|
 | `0` | Eyes open |
 | `1` | Eyes closed |
 | `2` | No face detected |
 
-The program sends one ASCII digit over UART when the state changes. It does not send a newline. The current eye-closure threshold is in `python_app/main.py`: EAR `0.20`. A short blink can briefly appear as state `1`.
+## Hardware
 
-## Method 1: Run without a PIC
+- PIC16F877A
+- 16x2 LCD
+- Buzzer
+- Four hazard LEDs
+- Two brake-indicator LEDs
+- USB-to-TTL UART adapter
+- 5 V regulated PIC supply
+- Webcam
 
-1. Connect the camera.
-2. Open a terminal in the project folder.
-3. Run:
+The PIC firmware uses a 20 MHz HS oscillator and 9600 baud UART.
 
-   ```bash
-   cd python_app
-   ../.venv/bin/python main.py
-   ```
-
-The camera window and terminal show the state. Press `Q` while the camera window is active to exit. No serial adapter is needed for this test.
-
-## Method 2: Run with a PIC
-
-### Prepare the PIC
-
-1. Open `pic_firmware/Final_project.c` in MikroC PRO for PIC.
-2. Select PIC16F877A and set the clock to 20 MHz with the HS oscillator setting.
-3. Build the firmware and program the PIC.
-4. Power the PIC from a regulated 5 V supply.
-
-The firmware receives each state and controls the LCD, buzzer, and indicator
-LEDs. The LCD uses RD0–RD5, the buzzer uses RC0, the four hazard LEDs use
-RB0–RB3, and two brake-indicator LEDs use RB4–RB5. For closed eyes, the buzzer
-pulses after 5 seconds, sounds continuously and starts blinking the hazard
-LEDs (500 ms on/off) after 10 seconds, then turns on the brake-indicator LEDs
-after 15 seconds while the hazard LEDs keep blinking. If no person is detected
-for 5 seconds, the four hazard LEDs blink (500 ms on/off) and both
-brake-indicator LEDs turn on; the buzzer stays off. The brake-indicator LEDs are
-for simulation only and do not control vehicle brakes.
-
-### Connect the USB-to-TTL adapter
-
-| USB-to-TTL adapter | PIC16F877A |
+| Function | PIC Pin |
 |---|---|
-| TXD | RC7/RX (pin 26) |
-| GND | PIC ground (VSS) |
-| RXD | Not needed by this one-way test |
+| LCD | RD0-RD5 |
+| Buzzer | RC0 |
+| Hazard LEDs | RB0-RB3 |
+| Brake LEDs | RB4-RB5 |
+| UART RX | RC7 |
 
-The Python program only transmits; the firmware does not send data back. Do not connect adapter TXD to PIC TX (RC6).
+## Alert Stages
 
-**Check the adapter's logic-voltage specification before wiring.** Use a UART/TTL adapter with a TX output compatible with the PIC input at 5 V. If the adapter only outputs 3.3 V and the PIC does not reliably recognize that as HIGH, use a suitable logic-level shifter. This is a TTL UART connection, not a +/-RS-232 connection.
+| Situation | Response |
+|---|---|
+| Eyes open | All alerts off |
+| Eyes closed: 5 seconds | Buzzer pulses |
+| Eyes closed: 10 seconds | Continuous buzzer and blinking hazard LEDs |
+| Eyes closed: 15 seconds | Brake LEDs turn on |
+| No face detected: 2 seconds | Brake LEDs turn on |
 
-Power the PIC separately unless you have confirmed the adapter and circuit are designed to power it. Do not connect two 5 V power sources together. The adapter and PIC must share ground.
+The brake LEDs are only a visual simulation.
 
-### Start the Python program
+## Run the Python Application
 
-Find the adapter's serial port, then run the program with that port. For example, on Linux:
+1. Install Python 3.10 or newer.
+2. Open a terminal in the project folder.
 
 ```bash
 cd python_app
-../.venv/bin/python main.py --port /dev/ttyUSB0
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python main.py
 ```
 
-Some adapters appear as `/dev/ttyUSB1` or `/dev/ttyACM0`. On Windows, use the COM port shown in Device Manager, for example:
+Press `Q` in the camera window to stop.
 
-```powershell
+To use a specific camera:
+
+```bash
+python main.py --camera 1
+```
+
+To connect a PIC:
+
+```bash
+# Linux
+python main.py --port /dev/ttyUSB0
+
+# Windows
 python main.py --port COM3
 ```
 
-Serial settings are 9600 baud, 8 data bits, no parity, and 1 stop bit (8N1). If the port cannot be opened, close any other program using it and check the port name and permissions.
+The Python application sends only the changed state value (`0`, `1`, or `2`) to the PIC.
 
-## What happens during the test
+## Connect the UART Adapter
 
-The camera and eye detection run on the computer. The terminal and camera
-overlay show the eye state. If a PIC is connected, only a changed state is sent
-as one digit (`0`, `1`, or `2`). Without a PIC, the same state is still shown
-locally.
+| Adapter | PIC |
+|---|---|
+| TXD | RC7 / UART RX |
+| GND | PIC ground |
 
-To confirm reception, pause in MikroC's debugger and inspect `state` in `main`.
-It stores the current state as `0`, `1`, or `2`.
+Share ground between both devices. Confirm that the adapter voltage is compatible with the PIC. Do not use RS-232 voltage levels or connect two 5 V sources together.
 
-This is an academic test setup, not a certified safety system. Do not connect it to a real vehicle.
-# EmbeddedDrive-AI
-# Smart-Drive-Monitoring-System
+## Load the PIC Firmware
+
+1. Open `pic_firmware/Final_project.c` in MikroC PRO for PIC.
+2. Select PIC16F877A and configure the 20 MHz HS oscillator.
+3. Build and flash the firmware.
+4. Start the Python application with the serial port.
+
+## Project Files
+
+- `python_app/main.py` - Webcam detection and UART output
+- `python_app/face_landmarker.task` - MediaPipe face model
+- `python_app/requirements.txt` - Python dependencies
+- `pic_firmware/Final_project.c` - PIC firmware
+- `pic_firmware/Final_project.mcppi` - MikroC project
+
+## Safety Note
+
+This is an academic prototype, not a certified vehicle safety system. Do not connect it to real braking or vehicle control systems.
