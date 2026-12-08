@@ -7,10 +7,9 @@
 volatile unsigned int timer_ticks;
 
 void interrupt() {
-    if (TMR1IF_bit && TMR1IE_bit) {
-        TMR1H = 0xF1;
-        TMR1L = 0x7A;
-        TMR1IF_bit = 0;
+    if (T0IF_bit && T0IE_bit) {
+        TMR0 = 139;
+        T0IF_bit = 0;
         timer_ticks++;
     }
 }
@@ -158,13 +157,10 @@ void main() {
     ShowState(state, 0);
 
     timer_ticks = 0;
-    T1CON = 0x30;          /* Timer1 off, internal clock, 1:8 prescaler. */
-    TMR1H = 0xF1;          /* 3750 counts at 12 MHz produce a 10 ms period. */
-    TMR1L = 0x7A;
-    TMR1IF_bit = 0;
-    TMR1IE_bit = 1;
-    PEIE_bit = 1;
-    T1CON = 0x31;          /* Start Timer1. */
+    OPTION_REG = 0x87;     /* Internal clock, Timer0 prescaler 1:256. */
+    TMR0 = 139;            /* 117 counts at 3 MHz / 256: about 10 ms. */
+    T0IF_bit = 0;
+    T0IE_bit = 1;
     GIE_bit = 1;
 
     while (1) {
