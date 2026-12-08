@@ -1,8 +1,19 @@
 /*
  * PIC16F877A driver-monitoring alert controller
- * mikroC PRO for PIC; configure the project for PIC16F877A, 20 MHz HS.
+ * mikroC PRO for PIC; configure the project for PIC16F877A, 12 MHz HS.
  * UART: 9600 baud, 8N1, receive on RC7. Python sends one ASCII state digit.
  */
+
+volatile unsigned int timer_ticks;
+
+void interrupt() {
+    if (TMR1IF_bit && TMR1IE_bit) {
+        TMR1H = 0xF1;
+        TMR1L = 0x7A;
+        TMR1IF_bit = 0;
+        timer_ticks++;
+    }
+}
 
 /* 16x2 HD44780-compatible LCD, 4-bit mode. */
 sbit LCD_RS at RD0_bit;
@@ -119,6 +130,7 @@ void main() {
     unsigned char previous_alert_level;
     unsigned int closed_ms;
     unsigned int cycle_ms;
+    unsigned int elapsed_ticks;
 
     ADCON1 = 0x06;       /* Configure analog-capable pins as digital I/O. */
     PORTA = 0;
@@ -145,7 +157,50 @@ void main() {
     SetAllOutputsOff();
     ShowState(state, 0);
 
+    timer_ticks = 0;
+    T1CON = 0x30;          /* Timer1 off, internal clock, 1:8 prescaler. */
+    TMR1H = 0xF1;          /* 3750 counts at 12 MHz produce a 10 ms period. */
+    TMR1L = 0x7A;
+    TMR1IF_bit = 0;
+    TMR1IE_bit = 1;
+    PEIE_bit = 1;
+    T1CON = 0x31;          /* Start Timer1. */
+    GIE_bit = 1;
+
     while (1) {
+        GIE_bit = 0;
+        elapsed_ticks = timer_ticks;
+        timer_ticks = 0;
+        GIE_bit = 1;
+
+        while (elapsed_ticks > 0U) {
+            if (state == 1) {
+                if (closed_ms < 15000U) {
+                    closed_ms += 10;
+                    if (closed_ms > 15000U) {
+                        closed_ms = 15000U;
+                    }
+                }
+                if (GetAlertLevel(closed_ms) >= 2) {
+                    cycle_ms += 10;
+                    if (cycle_ms >= 1000U) {
+                        cycle_ms = 0;
+                    }
+                } else {
+                    cycle_ms = 0;
+                }
+            } else if (state == 2) {
+                if (closed_ms < 2000U) {
+                    closed_ms += 10;
+                }
+                cycle_ms = 0;
+            } else {
+                closed_ms = 0;
+                cycle_ms = 0;
+            }
+            elapsed_ticks--;
+        }
+
         while (UART1_Data_Ready()) {
             if (FERR_bit) {
                 UART1_Read();
@@ -179,35 +234,6 @@ void main() {
             ShowState(state, alert_level);
             previous_state = state;
             previous_alert_level = alert_level;
-        }
-
-        if (state == 1) {
-            Delay_ms(10);
-
-            if (closed_ms < 15000U) {
-                closed_ms += 10;
-                if (closed_ms > 15000U) {
-                    closed_ms = 15000U;
-                }
-            }
-            if (alert_level >= 2) {
-                cycle_ms += 10;
-                if (cycle_ms >= 1000U) {
-                    cycle_ms = 0;
-                }
-            } else {
-                cycle_ms = 0;
-            }
-        } else if (state == 2) {
-            Delay_ms(10);
-            if (closed_ms < 2000U) {
-                closed_ms += 10;
-            }
-            cycle_ms = 0;
-        } else {
-            Delay_ms(10);
-            closed_ms = 0;
-            cycle_ms = 0;
         }
     }
 }
